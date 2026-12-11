@@ -10,7 +10,7 @@ const LOCAL = ['localhost', '127.0.0.1'].includes(self.location.hostname);
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/crypto.js', 'js/settings.js', 'js/recorder.js', 'js/worklet.js',
-  'js/audio-util.js', 'js/templates.js', 'js/crosscheck.js', 'js/engines/index.js', 'js/engines/web-worker.js',
+  'js/audio-util.js', 'js/templates.js', 'js/crosscheck.js', 'js/outline.js', 'js/engines/index.js', 'js/engines/web-worker.js',
   'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-512.png',
 ];
 
@@ -38,6 +38,8 @@ async function saveState() {
   await c.put('state', new Response(JSON.stringify(state), { headers: { 'content-type': 'application/json' } }));
 }
 
+loadState().catch(() => {});
+
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
     const c = await caches.open(VERSION);
@@ -64,7 +66,7 @@ self.addEventListener('message', (e) => {
       s.on = !!e.data.on;
       await saveState();
     }
-    port?.postMessage({ on: s.on, blocked: s.blocked });
+    port?.postMessage({ on: s.on, blocked: s.blocked, version: VERSION });
   })());
 });
 
@@ -106,6 +108,9 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(sameOrigin(e.request));
     return;
   }
+  // With the lock known to be off, stay out of the way: large model downloads
+  // go straight from the network to the page.
+  if (state && !state.on) return;
   e.respondWith((async () => {
     const s = await loadState();
     if (!s.on) return fetch(e.request);

@@ -11,13 +11,16 @@
 // to an Xcode shell (Apple's on-device speech and language model) when the page
 // is loaded inside one, so the screens do not change when the app goes native.
 
+// Ordered heaviest to lightest: after an out-of-memory crash the app steps down one.
 export const ASR_MODELS = [
+  { key: 'small', name: 'Most accurate', detail: 'Whisper small, about 590 MB, computers only' },
   { key: 'base', name: 'Standard', detail: 'Whisper base, about 210 MB' },
-  { key: 'small', name: 'More accurate', detail: 'Whisper small, about 590 MB, slower' },
+  { key: 'lite', name: 'Lite', detail: 'Whisper base compressed, about 80 MB, slower' },
 ];
 
 export const LLM_MODELS = [
-  { key: 'gemma1b', name: 'Compact', detail: 'Gemma 3 1B, about 780 MB' },
+  { key: 'gemma1b', name: 'AI writer', detail: 'Gemma 3 1B, about 780 MB, computers only' },
+  { key: 'outline', name: 'Outline', detail: 'no AI model: sorts by your spoken headings, adds nothing' },
 ];
 
 class WebEngine {

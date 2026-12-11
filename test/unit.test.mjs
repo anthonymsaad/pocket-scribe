@@ -162,3 +162,39 @@ test('a negative in a neighbouring clause or sentence does not count', () => {
   assert.deepEqual(crossCheck('No facial weakness.', 'Facial weakness. No left ear drainage.', '').negatives, ['No facial']);
   assert.deepEqual(crossCheck('No fever or chills.', 'Fever: none. Chills absent.', '').negatives, []);
 });
+
+const { outlineNote } = await import('../js/outline.js');
+
+test('outline sorts a clinic dictation by spoken cues and invents nothing', () => {
+  const note = outlineNote(getTemplate('clinic'), T2);
+  assert.equal(note, [
+    'History of Present Illness:\nThis is a 42-year-old woman presenting with three weeks of right ear pain and decreased hearing. She denies fever, drainage, vertigo, or tinnitus. No prior ear surgery. She takes lisinopril 10 milligrams daily and has no known drug allergies.',
+    'Physical Exam:\nThe right tympanic membrane is retracted with a middle ear effusion. The left tympanic membrane is normal. Tuning fork testing shows Weber lateralizing to the right.',
+    'Procedures:\nNasal endoscopy was performed and showed no nasopharyngeal mass.',
+    'Assessment:\nRight serous otitis media with conductive hearing loss.',
+    'Plan:\nAn audiogram today, fluticasone nasal spray 2 sprays each nostril daily, and follow up in six weeks. If the effusion persists, we will discuss tympanostomy tube placement.',
+  ].join('\n\n'));
+  const r = crossCheck(T2, note, HEADS);
+  assert.deepEqual({ crit: r.flags.filter((f) => f.level === 'critical'), missing: r.missing, negatives: r.negatives, omitted: r.omitted }, { crit: [], missing: [], negatives: [], omitted: [] });
+});
+
+test('outline recovers when the full stop before "plan is" was lost', () => {
+  const note = outlineNote(getTemplate('clinic'), 'Ear pain for two days. Assessment is otitis externa plan is ciprofloxacin drops twice daily.');
+  assert.match(note, /Assessment:\nOtitis externa\.\n\nPlan:\nCiprofloxacin drops twice daily\./);
+});
+
+test('outline does not mistake ordinary sentences for headings', () => {
+  const note = outlineNote(getTemplate('opnote'), 'Preoperative diagnosis: chronic otitis media. Procedure: bilateral myringotomy with tubes. A myringotomy was performed in the anterior inferior quadrant. Procedure was tolerated well. Estimated blood loss is minimal. Complications: none.');
+  assert.match(note, /Preoperative Diagnosis:\nChronic otitis media\./);
+  assert.match(note, /Procedure:\nBilateral myringotomy with tubes\. A myringotomy was performed in the anterior inferior quadrant\. Procedure was tolerated well\./);
+  assert.match(note, /Estimated Blood Loss:\nMinimal\./);
+  assert.match(note, /Complications:\nNone\./);
+});
+
+test('outline handles custom note types by their own heading names, and empty sections', () => {
+  const tpl = { id: 'x', name: 'Sinus', sections: ['Interval History', 'Endoscopy', 'Plan'] };
+  const note = outlineNote(tpl, 'Doing well after surgery. Endoscopy: healthy cavities, no polyps. Plan is saline rinses.', { omitEmpty: false });
+  assert.equal(note, 'Interval History:\nDoing well after surgery.\n\nEndoscopy:\nHealthy cavities, no polyps.\n\nPlan:\nSaline rinses.');
+  assert.match(outlineNote(tpl, 'Doing well.', { omitEmpty: false }), /Endoscopy:\nNot dictated\./);
+  assert.equal(outlineNote(getTemplate('cleanup'), ' Just  text. '), 'Just text.');
+});

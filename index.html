@@ -53,6 +53,7 @@
 
     <div id="setup-card" class="card notice" hidden>
       <h2>Get the on-device models</h2>
+      <p id="setup-notice" class="notice-text" hidden></p>
       <p id="setup-text">Dictation and note writing run on this device. The models download once, then the app blocks all network traffic.</p>
       <div id="setup-progress" class="progress" hidden><div id="setup-bar"></div></div>
       <p id="setup-status" class="fine"></p>
@@ -183,6 +184,11 @@
     <label class="field">Link that opens Haiku
       <input id="set-scheme" type="text" autocapitalize="off" autocomplete="off" spellcheck="false">
     </label>
+
+    <h3>Device report</h3>
+    <pre id="set-report" class="report"></pre>
+    <button id="set-report-copy" class="btn wide" type="button">Copy device report</button>
+    <p class="fine">Contains browser and model details only, never note text. Send it along if something fails.</p>
 
     <h3>Erase</h3>
     <button id="set-erase" class="btn danger wide" type="button">Erase all notes and the passcode</button>

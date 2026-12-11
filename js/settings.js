@@ -6,8 +6,8 @@ const KEY = 'pocket-scribe-settings';
 const isPhone = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent || '');
 
 const DEFAULTS = {
-  asrModel: 'small',
-  llmModel: 'gemma1b',
+  asrModel: isPhone ? 'base' : 'small',
+  llmModel: isPhone ? 'outline' : 'gemma1b',
   template: 'clinic',
   retentionDays: 7, // untransferred notes are erased after this many days
   purgeCopiedHours: 24, // notes already copied to Epic are erased after this many hours
@@ -21,6 +21,7 @@ const DEFAULTS = {
 };
 
 export const settings = load();
+export const IS_PHONE = isPhone;
 
 function load() {
   try {

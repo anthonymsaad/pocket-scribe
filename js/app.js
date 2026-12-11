@@ -1,10 +1,11 @@
 import * as store from './store.js';
-import { settings, saveSettings, resetSettings } from './settings.js';
+import { settings, saveSettings, resetSettings, IS_PHONE } from './settings.js';
 import { Recorder, feedAudioFile } from './recorder.js';
 import { cleanSegmentText } from './audio-util.js';
 import { createEngine, ASR_MODELS, LLM_MODELS } from './engines/index.js';
 import { allTemplates, getTemplate, buildMessages, cleanNote, applyCorrections } from './templates.js';
 import { crossCheck, highlightHTML } from './crosscheck.js';
+import { outlineNote } from './outline.js';
 
 const $ = (id) => document.getElementById(id);
 const app = $('app');
@@ -112,6 +113,13 @@ function swCall(msg) {
 async function initServiceWorker() {
   if (!('serviceWorker' in navigator)) return;
   try {
+    // When an update takes over, restart on the new version as soon as it is safe.
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      if (!store.isUnlocked()) window.location.reload();
+      else toast('An update is ready. It applies the next time the app locks or reloads.', 6000);
+    });
     await navigator.serviceWorker.register('sw.js');
     await Promise.race([navigator.serviceWorker.ready, new Promise((r) => setTimeout(r, 8000))]);
     if (!navigator.serviceWorker.controller) {
@@ -255,7 +263,47 @@ async function eraseEverything() {
 
 // ---------- home ----------
 
-const modelsOK = () => settings.modelsReady.asr === settings.asrModel && settings.modelsReady.llm === settings.llmModel;
+const usesAI = () => settings.llmModel !== 'outline';
+const modelsOK = () => settings.modelsReady.asr === settings.asrModel && (!usesAI() || settings.modelsReady.llm === settings.llmModel);
+
+// ---------- out-of-memory recovery ----------
+// A browser tab that runs out of memory is killed without warning. A marker is
+// left in localStorage around every heavy step; finding it at start-up means
+// the last attempt crashed, so the app steps down to the next lighter option.
+
+const WORKING_KEY = 'pocket-scribe-working';
+
+async function heavy(what, fn) {
+  const model = what === 'asr' ? settings.asrModel : settings.llmModel;
+  localStorage.setItem(WORKING_KEY, JSON.stringify({ what, model, at: Date.now() }));
+  try {
+    return await fn(model);
+  } finally {
+    localStorage.removeItem(WORKING_KEY);
+  }
+}
+
+const loadModel = (what, onProgress) => heavy(what, (model) => engine.load(what, model, onProgress, settings.lowMemory));
+
+function recoverFromCrash() {
+  let last = null;
+  try { last = JSON.parse(localStorage.getItem(WORKING_KEY) || 'null'); } catch { last = null; }
+  localStorage.removeItem(WORKING_KEY);
+  if (!last) return;
+  saveSettings({ lastCrash: `${last.what}:${last.model} at ${new Date(last.at).toISOString()}` });
+  if (!IS_PHONE && !settings.lowMemory) return; // on a computer this is usually just a closed tab
+  const list = last.what === 'asr' ? ASR_MODELS : LLM_MODELS;
+  const key = last.what === 'asr' ? 'asrModel' : 'llmModel';
+  const at = list.findIndex((m) => m.key === settings[key]);
+  const label = last.what === 'asr' ? 'dictation' : 'note-writing';
+  if (at >= 0 && at < list.length - 1 && settings[key] === last.model) {
+    const next = list[at + 1];
+    saveSettings({ [key]: next.key, modelsReady: { ...settings.modelsReady, [last.what]: null } });
+    S.notice = `This phone ran out of memory with the ${list[at].name.toLowerCase()} ${label} option, so the app switched to "${next.name}" (${next.detail}).`;
+  } else if (at === list.length - 1) {
+    S.notice = `This phone ran out of memory even with the lightest ${label} option. Close other Safari tabs and apps and try again; if it keeps happening, this browser cannot run it and the native app is the way forward.`;
+  }
+}
 
 async function goHome() {
   S.note = null;
@@ -272,9 +320,14 @@ function renderSetupCard() {
   $('setup-card').hidden = !need;
   $('btn-record').disabled = need || S.busy === 'download';
   if (!need) return;
-  const asr = ASR_MODELS.find((m) => m.key === settings.asrModel);
-  const llm = LLM_MODELS.find((m) => m.key === settings.llmModel);
-  $('setup-text').textContent = `Dictation (${asr.detail}) and note writing (${llm.detail}) run on this device. They download once over Wi-Fi, then the app blocks all network traffic.`;
+  const asr = ASR_MODELS.find((m) => m.key === settings.asrModel) || ASR_MODELS[1];
+  const llm = LLM_MODELS.find((m) => m.key === settings.llmModel) || LLM_MODELS[1];
+  $('setup-notice').hidden = !S.notice;
+  $('setup-notice').textContent = S.notice || '';
+  $('setup-text').textContent = usesAI()
+    ? `Dictation (${asr.detail}) and note writing (${llm.detail}) run on this device. They download once over Wi-Fi, then the app blocks all network traffic.`
+    : `Dictation (${asr.detail}) runs on this device. It downloads once over Wi-Fi, then the app blocks all network traffic. Notes are sorted under headings from your spoken cues ("on exam", "assessment is", "plan is") with no AI model.`;
+  $('setup-go').textContent = usesAI() ? 'Download models' : 'Download dictation model';
 }
 
 function renderNoteList() {
@@ -327,21 +380,27 @@ async function downloadModels() {
   S.busy = 'download';
   $('setup-go').disabled = true;
   $('btn-record').disabled = true;
+  let wake = null;
   try {
+    try { wake = await navigator.wakeLock?.request('screen'); } catch { /* optional */ }
     await setNetLock(false);
     $('setup-status').textContent = 'Starting';
-    await engine.load('asr', settings.asrModel, progressTo('Dictation model'), settings.lowMemory);
+    await loadModel('asr', progressTo('Dictation model'));
     saveSettings({ modelsReady: { ...settings.modelsReady, asr: settings.asrModel } });
-    $('setup-bar').style.width = '0%';
-    await engine.load('llm', settings.llmModel, progressTo('Writing model'), settings.lowMemory);
-    saveSettings({ modelsReady: { ...settings.modelsReady, llm: settings.llmModel } });
+    if (usesAI()) {
+      $('setup-bar').style.width = '0%';
+      await loadModel('llm', progressTo('Writing model'));
+      saveSettings({ modelsReady: { ...settings.modelsReady, llm: settings.llmModel } });
+    }
     await setNetLock(true);
+    S.notice = '';
     $('setup-status').textContent = '';
-    toast(S.netLock ? 'Models ready. Offline lock is on.' : 'Models ready.');
+    toast(S.netLock ? 'Ready. Offline lock is on.' : 'Ready.');
   } catch (err) {
     $('setup-status').textContent = `Download failed: ${err.message}`;
     if (S.netLock === false) await setNetLock(true);
   } finally {
+    try { await wake?.release(); } catch { /* optional */ }
     S.busy = null;
     $('setup-go').disabled = false;
     $('setup-progress').hidden = true;
@@ -388,7 +447,7 @@ function enqueueSegment(samples, sampleRate) {
   refreshRecState();
   S.queue = S.queue.then(async () => {
     try {
-      const { text } = await engine.transcribe(samples, sampleRate);
+      const { text } = await heavy('asr', () => engine.transcribe(samples, sampleRate));
       const clean = applyCorrections(cleanSegmentText(text));
       if (clean && store.isUnlocked() && session === S.session) {
         note.transcript = note.transcript ? `${note.transcript} ${clean}` : clean;
@@ -429,7 +488,7 @@ async function prepareDictation(appendTo) {
   const session = S.session;
   S.busy = 'load';
   try {
-    await engine.load('asr', settings.asrModel, null, settings.lowMemory);
+    await loadModel('asr', null);
   } catch (err) {
     S.busy = null;
     if (session !== S.session) return false;
@@ -529,7 +588,7 @@ function renderNote() {
   $('pane-dict').hidden = S.tab !== 'dict';
   $('note-copy').textContent = S.tab === 'dict' || !note.note ? 'Copy dictation for Haiku' : 'Copy for Haiku';
   $('note-copy').disabled = writing;
-  $('note-rewrite').textContent = writing ? 'Stop' : note.note ? 'Rewrite' : 'Write note';
+  $('note-rewrite').textContent = writing ? 'Stop' : !note.note ? 'Write note' : usesAI() ? 'Rewrite' : 'Re-sort';
   $('note-edit-btn').textContent = S.editing ? 'Save' : 'Edit';
   $('note-edit-btn').disabled = writing || !note.note;
   $('note-tpl').disabled = writing;
@@ -589,6 +648,16 @@ async function writeNote() {
   if (!note.transcript.trim()) { toast('There is no dictation to write from.'); return; }
   const tpl = getTemplate(note.template);
   const session = S.session;
+  if (!usesAI()) {
+    // No model: sort the dictation under headings by its spoken cues.
+    note.note = outlineNote(tpl, note.transcript, { omitEmpty: settings.omitEmptySections });
+    note.copiedAt = null;
+    S.editing = false;
+    S.tab = 'note';
+    await store.saveNote(note);
+    if (session === S.session && S.note === note) renderNote();
+    return;
+  }
   S.busy = 'write';
   S.editing = false;
   S.tab = 'note';
@@ -598,16 +667,16 @@ async function writeNote() {
   $('note-status').hidden = false;
   $('note-status').textContent = 'Loading the writing model';
   try {
-    await engine.load('llm', settings.llmModel, null, settings.lowMemory);
+    await loadModel('llm', null);
     $('note-status').textContent = 'Writing the note on this device';
     const maxTokens = Math.min(1536, Math.max(300, Math.round(note.transcript.length / 3) + 250));
-    const { text } = await engine.write(buildMessages(tpl, note.transcript), {
+    const { text } = await heavy('llm', () => engine.write(buildMessages(tpl, note.transcript), {
       maxTokens,
       onToken: (t) => {
         stream += t;
         if (S.note === note) $('note-view').textContent = stream;
       },
-    });
+    }));
     if (session !== S.session || S.note !== note || !store.isUnlocked()) return;
     note.note = cleanNote(text, tpl);
     note.copiedAt = null;
@@ -689,6 +758,30 @@ function parseTemplates(text) {
   return out;
 }
 
+async function deviceReport() {
+  const st = await swCall({ type: 'netlock-get' });
+  let storage = 'n/a';
+  try {
+    const e = await navigator.storage.estimate();
+    storage = `${Math.round((e.usage || 0) / 1e6)} of ${Math.round((e.quota || 0) / 1e6)} MB`;
+  } catch { /* not available */ }
+  const info = S.engineInfo;
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const ready = (kind, key) => (settings.modelsReady[kind] === key ? 'ready' : 'not downloaded');
+  return [
+    `Build: ${st?.version || 'no service worker'}`,
+    `Browser: ${navigator.userAgent}`,
+    `Home screen app: ${standalone ? 'yes' : 'no'}`,
+    `WebGPU: ${info ? (info.webgpu ? `yes${info.f16 ? ' (f16)' : ''}` : 'no') : 'unknown'}`,
+    `Isolated: ${window.crossOriginIsolated ? 'yes' : 'no'}; threads: ${navigator.hardwareConcurrency || '?'}; memory hint: ${navigator.deviceMemory || 'n/a'}`,
+    `Storage used: ${storage}`,
+    `Dictation: ${settings.asrModel} (${ready('asr', settings.asrModel)})`,
+    `Writer: ${settings.llmModel}${usesAI() ? ` (${ready('llm', settings.llmModel)})` : ''}`,
+    `Offline lock: ${st ? (st.on ? 'on' : 'off') : 'unavailable'}; blocked requests: ${st ? st.blocked : 0}`,
+    `Last memory crash: ${settings.lastCrash || 'none recorded'}`,
+  ].join('\n');
+}
+
 async function openSettings() {
   fillSelect($('set-asr'), ASR_MODELS.map((m) => [m.key, `${m.name} (${m.detail})`]), settings.asrModel);
   fillSelect($('set-llm'), LLM_MODELS.map((m) => [m.key, `${m.name} (${m.detail})`]), settings.llmModel);
@@ -713,6 +806,7 @@ async function openSettings() {
     ? info.kind === 'native' ? 'Using this iPhone\'s built-in speech and language models.'
       : info.webgpu ? 'Models run on this device\'s graphics chip.' : 'This browser has no WebGPU, so models run on the processor and will be slow.'
     : '';
+  $('set-report').textContent = await deviceReport();
   $('dlg-settings').showModal();
 }
 
@@ -733,6 +827,7 @@ async function closeSettings() {
   if (S.netLock !== null && $('set-netlock').checked !== S.netLock) await setNetLock($('set-netlock').checked);
   $('dlg-settings').close();
   await store.purgeExpired().catch(() => {});
+  if (before !== `${settings.asrModel}/${settings.llmModel}`) S.notice = '';
   if (before !== `${settings.asrModel}/${settings.llmModel}` || app.dataset.view === 'home') await goHome();
 }
 
@@ -793,6 +888,7 @@ function wire() {
   $('copied-close').addEventListener('click', () => $('dlg-copied').close());
   $('set-close').addEventListener('click', closeSettings);
   $('set-erase').addEventListener('click', eraseEverything);
+  $('set-report-copy').addEventListener('click', async () => toast((await copyText($('set-report').textContent)) ? 'Device report copied.' : 'Could not copy.'));
   $('dlg-settings').addEventListener('cancel', (e) => { e.preventDefault(); closeSettings(); });
   document.addEventListener('visibilitychange', onVisibility);
   for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { S.lastTouch = Date.now(); }, { passive: true });
@@ -820,6 +916,8 @@ let swReady = Promise.resolve();
 
 async function boot() {
   wire();
+  recoverFromCrash();
+  if (IS_PHONE && settings.asrModel === 'small' && settings.modelsReady.asr !== 'small') saveSettings({ asrModel: 'base' });
   swReady = initServiceWorker();
   await store.purgeExpired().catch(() => {});
   await showLock();

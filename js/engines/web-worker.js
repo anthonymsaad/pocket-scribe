@@ -24,6 +24,8 @@ env.allowLocalModels = false;
 const ASR = {
   base: { id: 'onnx-community/whisper-base.en', revision: '51eefc0af78b103839eda9e7e4f4186acc6517fe' },
   small: { id: 'onnx-community/whisper-small.en', revision: '482fb8ba081b6e906f92efe103622316b2a0cc69' },
+  // Same model as "base", 8-bit and on the processor: about 80 MB, for phones short on memory.
+  lite: { id: 'onnx-community/whisper-base.en', revision: '51eefc0af78b103839eda9e7e4f4186acc6517fe', cpuOnly: true },
 };
 const LLM = {
   gemma1b: { id: 'onnx-community/gemma-3-1b-it-ONNX', revision: 'a58439f40017d3b99c7d378ff525e54e0ba08ebf' },
@@ -77,7 +79,7 @@ async function load(id, what, key, exclusive) {
   if (what === 'asr') {
     const spec = ASR[key];
     if (!spec) throw new Error(`Unknown speech model "${key}"`);
-    const attempts = g
+    const attempts = g && !spec.cpuOnly
       ? [{ device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' } }, { device: 'wasm', dtype: 'q8' }]
       : [{ device: 'wasm', dtype: 'q8' }];
     let lastErr;
