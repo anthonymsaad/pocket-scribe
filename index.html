@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'self' https://huggingface.co https://*.huggingface.co https://*.hf.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Pocket Scribe">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f5f4f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111417" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="css/app.css">
+<title>Pocket Scribe</title>
+</head>
+<body>
+<div id="app" data-view="boot">
+
+  <!-- Lock / first-run passcode -->
+  <section id="view-lock" class="view" aria-labelledby="lock-title">
+    <div class="lock-card">
+      <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="currentColor"/><rect x="25" y="12" width="14" height="26" rx="7" fill="#fff"/><path d="M18 30a14 14 0 0 0 28 0M32 44v8M24 52h16" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>
+      <h1 id="lock-title">Pocket Scribe</h1>
+      <p id="lock-msg" class="lede">Enter your passcode</p>
+      <form id="lock-form" autocomplete="off">
+        <input id="pass1" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Passcode" aria-label="Passcode" required>
+        <input id="pass2" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Repeat passcode" aria-label="Repeat passcode" hidden>
+        <button class="btn primary wide" type="submit" id="lock-go">Unlock</button>
+      </form>
+      <p id="lock-err" class="err" role="alert"></p>
+      <p id="lock-fine" class="fine"></p>
+      <button id="lock-erase" class="link danger" type="button" hidden>Erase everything and start over</button>
+    </div>
+  </section>
+
+  <!-- Home -->
+  <section id="view-home" class="view">
+    <header class="bar">
+      <h1>Pocket Scribe</h1>
+      <button id="net-chip" class="chip" type="button" title="Network status">Checking</button>
+      <button id="btn-settings" class="icon-btn" type="button" aria-label="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+      <button id="btn-lock" class="icon-btn" type="button" aria-label="Lock now">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      </button>
+    </header>
+
+    <div id="setup-card" class="card notice" hidden>
+      <h2>Get the on-device models</h2>
+      <p id="setup-text">Dictation and note writing run on this device. The models download once, then the app blocks all network traffic.</p>
+      <div id="setup-progress" class="progress" hidden><div id="setup-bar"></div></div>
+      <p id="setup-status" class="fine"></p>
+      <button id="setup-go" class="btn primary wide" type="button">Download models</button>
+    </div>
+
+    <div class="dictate">
+      <label class="field">Note type
+        <select id="tpl-select"></select>
+      </label>
+      <button id="btn-record" class="record" type="button" aria-label="Start dictation">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="18" y="6" width="12" height="22" rx="6" fill="currentColor"/><path d="M11 22a13 13 0 0 0 26 0M24 35v7M17 42h14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+      </button>
+      <p class="fine center" id="home-hint">Tap to dictate. Audio is transcribed on this device and never saved.</p>
+    </div>
+
+    <h2 class="section-title">Notes on this device</h2>
+    <ul id="note-list" class="note-list"></ul>
+    <p id="note-empty" class="fine center">No notes yet. Notes erase themselves after the time set in Settings.</p>
+  </section>
+
+  <!-- Recording -->
+  <section id="view-record" class="view">
+    <header class="bar"><h1 id="rec-title">Dictating</h1></header>
+    <div class="rec-top">
+      <div id="rec-timer" class="timer" aria-live="off">0:00</div>
+      <div id="rec-meter" class="meter" aria-hidden="true"></div>
+      <p id="rec-state" class="fine center" role="status">Starting</p>
+    </div>
+    <div id="rec-text" class="paper live" aria-live="polite"></div>
+    <footer class="actions">
+      <button id="rec-discard" class="btn ghost" type="button">Discard</button>
+      <button id="rec-pause" class="btn" type="button">Pause</button>
+      <button id="rec-done" class="btn primary" type="button">Done</button>
+    </footer>
+  </section>
+
+  <!-- Note -->
+  <section id="view-note" class="view">
+    <header class="bar">
+      <button id="note-back" class="link" type="button">&#8249; Notes</button>
+      <h1 id="note-title" class="small-title"></h1>
+      <button id="note-delete" class="icon-btn" type="button" aria-label="Delete note">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12M10 11v5M14 11v5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </header>
+    <div class="tabs" role="tablist">
+      <button id="tab-note" role="tab" type="button" aria-selected="true">Note</button>
+      <button id="tab-dict" role="tab" type="button" aria-selected="false">Dictation</button>
+    </div>
+
+    <div id="pane-note" class="pane">
+      <p id="note-status" class="status" role="status" hidden></p>
+      <div id="note-view" class="paper"></div>
+      <textarea id="note-edit" class="paper" aria-label="Edit note" hidden></textarea>
+      <div id="check" class="check" hidden></div>
+      <div class="row">
+        <select id="note-tpl" aria-label="Note type"></select>
+        <button id="note-rewrite" class="btn" type="button">Rewrite</button>
+        <button id="note-edit-btn" class="btn" type="button">Edit</button>
+      </div>
+    </div>
+
+    <div id="pane-dict" class="pane" hidden>
+      <p class="fine">Fix any misheard words here, then rewrite the note.</p>
+      <textarea id="dict-edit" class="paper" aria-label="Dictation text"></textarea>
+      <div class="row">
+        <button id="dict-more" class="btn" type="button">Add dictation</button>
+      </div>
+    </div>
+
+    <footer class="actions">
+      <button id="note-copy" class="btn primary wide" type="button">Copy for Haiku</button>
+    </footer>
+  </section>
+
+  <!-- Copied -->
+  <dialog id="dlg-copied">
+    <h2>Copied</h2>
+    <ol class="steps">
+      <li>Open Haiku and the patient's chart.</li>
+      <li>Start or open the note.</li>
+      <li>Touch and hold in the note, then tap Paste.</li>
+      <li>Come back here and clear the clipboard.</li>
+    </ol>
+    <p class="fine">Read the note in Epic before you sign it. This app's copy erases itself <span id="copied-purge"></span>.</p>
+    <div class="stack">
+      <button id="copied-open" class="btn primary wide" type="button">Open Haiku</button>
+      <button id="copied-clear" class="btn wide" type="button">Clear clipboard</button>
+      <button id="copied-close" class="btn ghost wide" type="button">Done</button>
+    </div>
+  </dialog>
+
+  <!-- Settings -->
+  <dialog id="dlg-settings">
+    <div class="dlg-head">
+      <h2>Settings</h2>
+      <button id="set-close" class="link" type="button">Done</button>
+    </div>
+
+    <h3>On-device models</h3>
+    <label class="field">Dictation <select id="set-asr"></select></label>
+    <label class="field">Note writing <select id="set-llm"></select></label>
+    <label class="check-row"><input id="set-lowmem" type="checkbox"> Keep one model in memory at a time (phones)</label>
+    <p id="set-engine" class="fine"></p>
+
+    <h3>Privacy</h3>
+    <label class="check-row"><input id="set-netlock" type="checkbox"> Offline lock: block all network traffic</label>
+    <p id="set-blocked" class="fine"></p>
+    <label class="field">Lock after leaving the app <select id="set-lock">
+      <option value="30">30 seconds</option><option value="120">2 minutes</option><option value="300">5 minutes</option>
+    </select></label>
+    <label class="field">Erase notes not yet copied after <select id="set-retention">
+      <option value="1">1 day</option><option value="3">3 days</option><option value="7">7 days</option><option value="14">14 days</option>
+    </select></label>
+    <label class="field">Erase copied notes after <select id="set-copied">
+      <option value="1">1 hour</option><option value="24">24 hours</option><option value="72">3 days</option>
+    </select></label>
+
+    <h3>Notes</h3>
+    <label class="check-row"><input id="set-omit" type="checkbox"> Leave out sections that were not dictated</label>
+    <label class="field">Word fixes, one per line as <code>heard =&gt; correct</code>
+      <textarea id="set-corrections" rows="3" spellcheck="false" placeholder="tim panic => tympanic"></textarea>
+    </label>
+    <label class="field">Your own note types, one per line as <code>Name: Section; Section</code>
+      <textarea id="set-templates" rows="3" spellcheck="false" placeholder="Sinus follow-up: Interval History; Endoscopy; Assessment; Plan"></textarea>
+    </label>
+    <label class="field">Link that opens Haiku
+      <input id="set-scheme" type="text" autocapitalize="off" autocomplete="off" spellcheck="false">
+    </label>
+
+    <h3>Erase</h3>
+    <button id="set-erase" class="btn danger wide" type="button">Erase all notes and the passcode</button>
+    <p class="fine">Pocket Scribe keeps notes encrypted on this device only, and has no account, server or analytics. It is a drafting aid: you are responsible for what goes into the chart.</p>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

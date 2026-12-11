@@ -1,0 +1,5 @@
+8b5a3171f8876bab2b1820a7d65eb87628e3d30bb5ea85b9dd398e76eb34decb  transformers.min.js
+0966b6105cd936744498aa60df7a22cbd47af3374dbc64a9ab561c08a71e3611  ort-wasm-simd-threaded.asyncify.mjs
+49871f5a4409519797e127440868a6d1923339d9185907f301a5b2a1d90af082  ort-wasm-simd-threaded.asyncify.wasm
+c57ca56328877353a575e51bbca6f18450027d6c9bf2307a2cb2c41363b4de9f  ort-wasm-simd-threaded.mjs
+06ba057753da3847e4c24f02d91ab133455b0817c69a44993a9a53a2146df9e3  ort-wasm-simd-threaded.wasm

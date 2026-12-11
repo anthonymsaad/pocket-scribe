@@ -1,0 +1,9 @@
+.DS_Store
+.claude/
+PROGRESS.md
+tasks.json
+test/screens/
+test/sample-dictation.wav
+vendor/transformers/*.js
+vendor/transformers/*.mjs
+vendor/transformers/*.wasm
