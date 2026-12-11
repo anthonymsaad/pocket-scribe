@@ -122,6 +122,9 @@ button:disabled { opacity: 0.45; cursor: default; }
 #view-lock { justify-content: center; }
 .lock-card { text-align: center; padding: 24px 8px; }
 .logo { width: 72px; height: 72px; color: var(--accent); margin-bottom: 14px; }
+.install { text-align: left; margin-top: 18px; }
+.install .link { display: block; margin: 0 auto; }
+.inline-icon { width: 1.15em; height: 1.15em; vertical-align: -0.2em; color: var(--accent); }
 #lock-form { display: grid; gap: 10px; margin: 18px 0 8px; }
 #lock-form input { margin-top: 0; text-align: center; letter-spacing: 0.12em; }
 

@@ -26,6 +26,19 @@
     <div class="lock-card">
       <svg class="logo" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="currentColor"/><rect x="25" y="12" width="14" height="26" rx="7" fill="#fff"/><path d="M18 30a14 14 0 0 0 28 0M32 44v8M24 52h16" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>
       <h1 id="lock-title">Pocket Scribe</h1>
+      <div id="install-card" class="card install" hidden>
+        <h2>Install on this phone</h2>
+        <p>Pocket Scribe runs best as its own app on your home screen, outside the browser.</p>
+        <ol id="install-steps" class="steps">
+          <li>Tap <strong>Share</strong> <svg class="inline-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M6 11H5v9h14v-9h-1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg> in Safari. If you do not see it, tap the <strong>&bull;&bull;&bull;</strong> button first.</li>
+          <li>Scroll down and tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li>
+          <li>Open <strong>Pocket Scribe</strong> from your home screen and set it up there.</li>
+        </ol>
+        <button id="install-go" class="btn primary wide" type="button" hidden>Install app</button>
+        <p class="fine">The installed app keeps its own encrypted notes and its own copy of the dictation model on this phone, separate from this browser tab.</p>
+        <button id="install-skip" class="link" type="button">Use it in the browser instead</button>
+      </div>
+      <div id="lock-main">
       <p id="lock-msg" class="lede">Enter your passcode</p>
       <form id="lock-form" autocomplete="off">
         <input id="pass1" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Passcode" aria-label="Passcode" required>
@@ -35,6 +48,7 @@
       <p id="lock-err" class="err" role="alert"></p>
       <p id="lock-fine" class="fine"></p>
       <button id="lock-erase" class="link danger" type="button" hidden>Erase everything and start over</button>
+      </div>
     </div>
   </section>
 
@@ -184,6 +198,8 @@
     <label class="field">Link that opens Haiku
       <input id="set-scheme" type="text" autocapitalize="off" autocomplete="off" spellcheck="false">
     </label>
+
+    <button id="set-install" class="btn wide" type="button" hidden>Show how to install as an app</button>
 
     <h3>Device report</h3>
     <pre id="set-report" class="report"></pre>

@@ -156,6 +156,37 @@ function renderNetChip() {
   chip.textContent = S.netLock === true ? 'Offline lock on' : S.netLock === false ? 'Network open' : 'No offline lock';
 }
 
+// ---------- install as an app ----------
+// iOS has no install prompt a page can trigger, so the steps are shown instead.
+// Android and desktop Chromium offer a real prompt through beforeinstallprompt.
+
+const INSTALL_SKIP_KEY = 'pocket-scribe-install-skip';
+const LOCAL_DEV = ['localhost', '127.0.0.1'].includes(location.hostname);
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  || (LOCAL_DEV && new URLSearchParams(location.search).has('ios'));
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+let installEvent = null;
+
+const canOfferInstall = () => !isStandalone() && (IS_IOS || !!installEvent);
+
+function renderInstall() {
+  const showCard = canOfferInstall() && localStorage.getItem(INSTALL_SKIP_KEY) !== '1';
+  $('install-card').hidden = !showCard;
+  $('install-steps').hidden = !IS_IOS;
+  $('install-go').hidden = !installEvent;
+  // On first run, install before setting a passcode: the app keeps separate storage.
+  $('lock-main').hidden = showCard && S.setupMode;
+}
+
+async function promptInstall() {
+  if (!installEvent) return;
+  installEvent.prompt();
+  try { await installEvent.userChoice; } catch { /* dismissed */ }
+  installEvent = null;
+  renderInstall();
+}
+
 // ---------- lock screen ----------
 
 async function showLock() {
@@ -173,8 +204,9 @@ async function showLock() {
       ? `${st.maxAttempts - st.failedAttempts} tries left before everything is erased.`
       : '';
   $('lock-erase').hidden = S.setupMode;
+  renderInstall();
   show('lock');
-  $('pass1').focus({ preventScroll: true });
+  if (!$('lock-main').hidden) $('pass1').focus({ preventScroll: true });
 }
 
 async function onLockSubmit(e) {
@@ -806,6 +838,7 @@ async function openSettings() {
     ? info.kind === 'native' ? 'Using this iPhone\'s built-in speech and language models.'
       : info.webgpu ? 'Models run on this device\'s graphics chip.' : 'This browser has no WebGPU, so models run on the processor and will be slow.'
     : '';
+  $('set-install').hidden = !canOfferInstall();
   $('set-report').textContent = await deviceReport();
   $('dlg-settings').showModal();
 }
@@ -854,6 +887,19 @@ function idleCheck() {
 function wire() {
   $('lock-form').addEventListener('submit', onLockSubmit);
   $('lock-erase').addEventListener('click', eraseEverything);
+  $('install-go').addEventListener('click', promptInstall);
+  $('install-skip').addEventListener('click', () => {
+    localStorage.setItem(INSTALL_SKIP_KEY, '1');
+    renderInstall();
+    $('pass1').focus({ preventScroll: true });
+  });
+  $('set-install').addEventListener('click', async () => {
+    localStorage.removeItem(INSTALL_SKIP_KEY);
+    await closeSettings();
+    await doLock();
+  });
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; renderInstall(); });
+  window.addEventListener('appinstalled', () => { installEvent = null; renderInstall(); });
   $('btn-lock').addEventListener('click', doLock);
   $('btn-settings').addEventListener('click', openSettings);
   $('net-chip').addEventListener('click', openSettings);
